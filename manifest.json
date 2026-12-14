@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Wuhp Chess Coach",
+  "version": "1.35.0",
+  "description": "Chess.com game recorder, Stockfish analysis, and Gemini/Groq coaching.",
+  "permissions": [
+    "storage",
+    "offscreen"
+  ],
+  "minimum_chrome_version": "116",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  },
+  "host_permissions": [
+    "https://www.chess.com/*",
+    "https://lichess.org/*",
+    "https://explorer.lichess.org/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.groq.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.chess.com/*"
+      ],
+      "js": [
+        "vendor/chess.js",
+        "build/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

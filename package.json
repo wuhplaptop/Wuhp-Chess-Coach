@@ -1,0 +1,9 @@
+{
+  "name": "wuhp-chess-coach-extension",
+  "private": true,
+  "version": "1.35.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}

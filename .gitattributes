@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.wasm binary
+*.safetensors binary
+vendor/tokenizer.json -text
