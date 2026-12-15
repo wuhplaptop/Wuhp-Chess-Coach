@@ -1081,6 +1081,17 @@
             #wuhp-chess-recorder .review-table {width:100%; border-collapse:collapse; margin:10px 0; font-variant-numeric:tabular-nums}
             #wuhp-chess-recorder .review-table th,#wuhp-chess-recorder .review-table td {padding:4px; text-align:right; border-bottom:1px solid #ffffff22}
             #wuhp-chess-recorder .review-table th:first-child {text-align:left}
+            #wuhp-chess-recorder .wcr-review-link {
+                appearance:none; background:transparent; border:0; border-radius:6px; cursor:pointer;
+                color:#9fc1ff; font:inherit; padding:3px 5px; text-align:inherit; min-width:26px;
+            }
+            #wuhp-chess-recorder td .wcr-review-link { background:var(--accent-soft); text-align:center; }
+            #wuhp-chess-recorder .wcr-review-link:hover,
+            #wuhp-chess-recorder .wcr-review-link:focus-visible { background:var(--accent); color:white; }
+            #wuhp-chess-recorder .wcr-review-browser { margin:12px 0; scroll-margin-top:6px; }
+            #wuhp-chess-recorder .wcr-review-nav { display:flex; align-items:center; justify-content:space-between; gap:4px; font-variant-numeric:tabular-nums; }
+            #wuhp-chess-recorder .wcr-review-browser p { margin:9px 0; font-size:12px; line-height:1.5; }
+            #wuhp-chess-recorder details .review-table { font-size:11px; overflow-wrap:anywhere; }
             #wuhp-chess-recorder #wcr-review-history details {margin-top:10px}
             #wuhp-chess-recorder .wcr-review-report {
                 color: var(--text);

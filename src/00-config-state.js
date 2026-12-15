@@ -7,7 +7,7 @@ console.log("[Wuhp Chess] Chrome extension started");
     // Configuration
     // ------------------------------------------------------------
 
-    const VERSION = "1.35.0";
+    const VERSION = "1.36.0";
     const INITIAL_FEN =
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 

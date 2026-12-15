@@ -66,7 +66,7 @@ console.log("[Wuhp Chess] Chrome extension started");
     // Configuration
     // ------------------------------------------------------------
 
-    const VERSION = "1.35.0";
+    const VERSION = "1.36.0";
     const INITIAL_FEN =
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -1719,11 +1719,13 @@ console.log("[Wuhp Chess] Chrome extension started");
         const harmonic = moves.length / moves.reduce((n,m) => n+1/Math.max(1,m.score),0);
         const accuracy = +((weighted + harmonic)/2).toFixed(1);
         const acpl = Math.round(moves.reduce((n,m) => n+m.cp,0)/moves.length);
-        // Single-game heuristic. Reduce the influence of one-sided positions and tiny samples.
+        // Conservative single-game estimate. Accuracy alone overstates strength,
+        // especially in converted positions, so shrink harder and use a lower slope.
         const decisions = moves.filter(m => !m.forced && m.chance >= 5 && m.chance <= 95);
         const quality = decisions.reduce((n,m) => n + m.score,0);
-        const adjusted = (quality + 6*75)/(decisions.length+6);
-        const elo = decisions.length < 5 ? null : 50*Math.round(Math.max(100, 1000 + 50*(adjusted-75))/50);
+        const adjusted = (quality + 12*70)/(decisions.length+12);
+        const rawElo = 850 + 35*(adjusted-70);
+        const elo = decisions.length < 5 ? null : 50*Math.round(Math.max(100, rawElo)/50);
         return {accuracy, acpl, elo, decisions:decisions.length};
     }
 
@@ -1768,7 +1770,8 @@ console.log("[Wuhp Chess] Chrome extension started");
                     metric.sum += score; metric.n++;
                 }
                 {
-                    moments.push({fen:state.positions[i], uci:m.uci, line:m.reviewLine, ply:i+1, move:m.san, best:m.bestMoveSan, grade,
+                    moments.push({fen:state.positions[i], line:m.reviewLine, ply:i+1, move:m.san, best:m.bestMoveSan, grade,
+                        before:+reviewChance(before).toFixed(1), after:+reviewChance(after).toFixed(1),
                         weight:m.san.includes("#") ? 101 : sacrifice ? 5 : Math.min(99,m.chanceLoss)});
                 }
             }
@@ -1781,7 +1784,7 @@ console.log("[Wuhp Chess] Chrome extension started");
         return {id:game ? game[0] : "moves-"+(hash>>>0), date:Date.now(), player:payload.player, depth:payload.depth, method:2, model:state.analysis[0].model, multiPV:state.analysis[0].multiPV,
             sides, result:payload.result === "not shown" && state.moves.at(-1)?.san.includes("#")
                 ? (state.moves.at(-1).color === "white" ? "1-0" : "0-1") : payload.result, plies:payload.analyzedPlies,
-            moments:moments.sort((a,b)=>b.weight-a.weight).slice(0,4).sort((a,b)=>a.ply-b.ply)};
+            fullHistory:true, moments:moments.sort((a,b)=>a.ply-b.ply)};
     }
 
     function renderScorecard(target, card) {
@@ -1794,6 +1797,7 @@ console.log("[Wuhp Chess] Chrome extension started");
                 const cell = document.createElement(i === 0 || table.rows.length === 1 ? "th" : "td");
                 cell.textContent = v ?? "—"; tr.append(cell);
             });
+            return tr;
         }
         const sides = [card.sides.white, card.sides.black];
         row("Game review", card.player === "white" ? "White · you" : "White", card.player === "black" ? "Black · you" : "Black");
@@ -1804,7 +1808,24 @@ console.log("[Wuhp Chess] Chrome extension started");
         }
         row("Performance", ...sides.map(s => s.accuracy == null ? "—" :
             s.accuracy >= 90 ? "Precise" : s.accuracy >= 75 ? "Solid" : s.accuracy >= 55 ? "Uneven" : "Costly errors"));
-        for (const label of Object.keys(sides[0].grades)) row(label,...sides.map(s=>s.grades[label]));
+        const browser = renderMomentBrowser(card);
+        for (const label of Object.keys(sides[0].grades)) {
+            const tr = row(label,...sides.map(s=>s.grades[label]));
+            if (!browser) continue;
+            for (const [column, side] of ["White","Black"].entries()) {
+                const matches = card.moments.filter(m => m.grade === label && (m.ply-1)%2 === column);
+                if (!matches.length) continue;
+                const count = tr.cells[column+1];
+                const name = side + " · " + label;
+                const total = count.textContent;
+                const available = matches.length === Number(total) ? total : matches.length + "/" + total;
+                const button = reviewLink(available, "Review " + name, () => browser.show(matches,name));
+                count.replaceChildren(button);
+            }
+            const both = card.moments.filter(m => m.grade === label);
+            if (both.length) tr.cells[0].replaceChildren(reviewLink(label, "Review both sides · " + label,
+                () => browser.show(both, "Both sides · " + label)));
+        }
         for (const label of ["Opening","Tactics","Strategy","Endgame"]) row(label+" accuracy",...sides.map(s=>s.skills[label]));
         const note = document.createElement("div");
         note.className = "wcr-sub";
@@ -1815,12 +1836,28 @@ console.log("[Wuhp Chess] Chrome extension started");
             help.append(title, "Grades reflect lost winning chances. Inaccuracy starts at 5 percentage points, mistake at 10 and blunder at 20. Miss marks a smaller lost mating opportunity. ACPL caps evaluations at ±1,000 cp. Game Elo is an uncalibrated estimate from non-forced moves with 5–95% winning chances. It needs five such moves. White had "+sides[0].decisions+" and Black had "+sides[1].decisions+". It is separate from your account rating.");
             note.append(help);
         } else note.textContent = "Result "+card.result+" · Local estimates at depth "+card.depth+". Brilliant candidates flag accepted engine-approved sacrifices. A miss flags a lost forced mate. Tactics covers checks and captures; strategy covers middlegame play.";
-        target.replaceChildren(table,note);
-        renderMomentBrowser(target, card);
-        if (target.id === "wcr-current-card") renderReviewMoves(target);
+        const hint = document.createElement("div");
+        hint.className = "wcr-sub";
+        hint.textContent = card.fullHistory
+            ? "Choose a grade for both sides or a number for one player."
+            : "Older review · Only saved highlights are available. Run the review again for every move.";
+        target.replaceChildren(hint,table,note);
+        if (browser) target.append(browser.panel);
+        if (browser && card.fullHistory) renderReviewMoves(target,card,browser);
     }
 
-    function renderReviewMoves(target) {
+    function reviewLink(text, title, action) {
+        const link = document.createElement("button");
+        link.type = "button";
+        link.className = "wcr-review-link";
+        link.textContent = text;
+        link.title = title;
+        link.setAttribute("aria-label",title + " (" + text + ")");
+        link.onclick = action;
+        return link;
+    }
+
+    function renderReviewMoves(target,card,browser) {
         const detail = document.createElement("details");
         const title = document.createElement("summary");
         title.textContent = "All moves · winning chances";
@@ -1835,12 +1872,14 @@ console.log("[Wuhp Chess] Chrome extension started");
             cell.textContent = label;
             header.append(cell);
         }
-        for (const m of state.analysis) {
+        for (const [index,m] of card.moments.entries()) {
             const row = table.insertRow();
-            const chance = score => reviewChance(moverPerspective(score,m.color)).toFixed(1);
-            const move = m.moveNumber + (m.color === "white" ? "." : "...") + m.san;
-            for (const text of [move,m.reviewGrade,chance(m.evaluationBefore)+" → "+chance(m.evaluationAfter),m.bestMoveSan || "—"])
-                row.insertCell().textContent = text;
+            const move = Math.ceil(m.ply/2) + (m.ply%2 ? "." : "...") + m.move;
+            const open = () => browser.show(card.moments,"All moves",index);
+            row.insertCell().append(reviewLink(move,"Review move " + move,open));
+            row.insertCell().append(reviewLink(m.grade,"Review " + move,open));
+            row.insertCell().textContent = m.before+" → "+m.after;
+            row.insertCell().textContent = m.best || "—";
         }
         detail.append(title,hint,table);
         target.append(detail);
@@ -1942,23 +1981,38 @@ console.log("[Wuhp Chess] Chrome extension started");
         }
     }
 
-    function renderMomentBrowser(target, card) {
-        if (!card.moments.length) return;
+    function renderMomentBrowser(card) {
+        if (!card.moments?.length) return;
+        const highlights = [...card.moments].sort((a,b)=>b.weight-a.weight).slice(0,4).sort((a,b)=>a.ply-b.ply);
+        let sequence = highlights;
         const panel = document.createElement("section"), grid = document.createElement("div");
+        panel.className = "wcr-review-browser";
+        panel.tabIndex = -1;
+        const heading = document.createElement("strong");
+        heading.textContent = "Highlights";
+        const reset = reviewLink("Highlights","Return to highlights",()=>show(highlights,"Highlights"));
+        const header = document.createElement("div");
+        header.className = "wcr-review-nav";
+        header.append(heading,reset);
         const caption = document.createElement("p"), controls = document.createElement("div");
+        controls.className = "wcr-review-nav";
+        const position = document.createElement("span");
         grid.style.cssText = "display:grid;grid-template-columns:repeat(8,1fr);position:relative;width:min(100%,320px);margin:10px auto;container-type:inline-size;border:2px solid #29354c;border-radius:4px;overflow:hidden";
         caption.setAttribute("aria-live","polite");
         let index = 0;
         const buttons = [-1,1].map(step => {
             const button = document.createElement("button");
             button.className = "wcr-btn";
-            button.textContent = step < 0 ? "← Previous tip" : "Next tip →";
+            button.textContent = step < 0 ? "← Previous" : "Next →";
             button.onclick = () => { index += step; draw(); };
+            if (step === 1) controls.append(position);
             controls.append(button);
             return button;
         });
         function draw() {
-            const m = card.moments[index];
+            const m = sequence[index];
+            position.textContent = (index+1)+" / "+sequence.length;
+            reset.hidden = sequence === highlights;
             grid.replaceChildren();
             if (m.fen) {
                 const chess = new (getChessConstructor())(m.fen);
@@ -1993,13 +2047,30 @@ console.log("[Wuhp Chess] Chrome extension started");
                 if (preferred) drawArrow(overlay,preferred.from,preferred.to,card.player==="black","#007956",15,0.88);
                 grid.append(overlay);
             }
-            caption.textContent="Tip "+(index+1)+" of "+card.moments.length+" · "+Math.ceil(m.ply/2)+(m.ply%2?". ":"... ")+m.move+" · "+m.grade+
+            caption.textContent=(m.ply%2?"White":"Black")+" · "+Math.ceil(m.ply/2)+(m.ply%2?". ":"... ")+m.move+" · "+m.grade+
                 (m.best && m.move!==m.best ? ". Stockfish preferred "+m.best+"." : ".")+
+                (m.before != null ? " Winning chances "+m.before+"% → "+m.after+"%." : "")+
                 (m.fen ? m.best === m.move ? " Green shows the played move, also Stockfish’s choice." : " Amber shows the played move."+ (m.best ? " Green shows Stockfish’s choice." : "") : "")+
-                (m.line?.length>1 ? " Sample continuation: "+m.line.join(" ")+"." : "");
-            buttons[0].disabled=index===0; buttons[1].disabled=index===card.moments.length-1;
+                (m.line?.length>1 ? " Engine line: "+m.line.join(" ")+"." : "");
+            buttons[0].disabled=index===0; buttons[1].disabled=index===sequence.length-1;
         }
-        panel.append(grid,caption,controls); target.append(panel); draw();
+        function show(moves, title, start=0) {
+            sequence = moves;
+            index = start;
+            heading.textContent = title;
+            draw();
+            panel.focus({preventScroll:true});
+            panel.scrollIntoView({block:"start",inline:"nearest"});
+        }
+        panel.addEventListener("keydown", event => {
+            if (!["ArrowLeft","ArrowRight"].includes(event.key)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            buttons[event.key==="ArrowLeft" ? 0 : 1].click();
+        });
+        panel.append(header,grid,controls,caption);
+        draw();
+        return {panel,show};
     }
 
 
@@ -3087,6 +3158,17 @@ console.log("[Wuhp Chess] Chrome extension started");
             #wuhp-chess-recorder .review-table {width:100%; border-collapse:collapse; margin:10px 0; font-variant-numeric:tabular-nums}
             #wuhp-chess-recorder .review-table th,#wuhp-chess-recorder .review-table td {padding:4px; text-align:right; border-bottom:1px solid #ffffff22}
             #wuhp-chess-recorder .review-table th:first-child {text-align:left}
+            #wuhp-chess-recorder .wcr-review-link {
+                appearance:none; background:transparent; border:0; border-radius:6px; cursor:pointer;
+                color:#9fc1ff; font:inherit; padding:3px 5px; text-align:inherit; min-width:26px;
+            }
+            #wuhp-chess-recorder td .wcr-review-link { background:var(--accent-soft); text-align:center; }
+            #wuhp-chess-recorder .wcr-review-link:hover,
+            #wuhp-chess-recorder .wcr-review-link:focus-visible { background:var(--accent); color:white; }
+            #wuhp-chess-recorder .wcr-review-browser { margin:12px 0; scroll-margin-top:6px; }
+            #wuhp-chess-recorder .wcr-review-nav { display:flex; align-items:center; justify-content:space-between; gap:4px; font-variant-numeric:tabular-nums; }
+            #wuhp-chess-recorder .wcr-review-browser p { margin:9px 0; font-size:12px; line-height:1.5; }
+            #wuhp-chess-recorder details .review-table { font-size:11px; overflow-wrap:anywhere; }
             #wuhp-chess-recorder #wcr-review-history details {margin-top:10px}
             #wuhp-chess-recorder .wcr-review-report {
                 color: var(--text);
